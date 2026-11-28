@@ -112,6 +112,9 @@ pub struct DockConfig {
     /// drags the group) and no panel menu button (a context request on the tab opens the menu). Zero, the default:
     /// every group keeps its band.
     pub tab_only_narrower_than: u16,
+    /// The group menu offers Hide Tabs, which hides a tab group's strip until the mark in its corner is clicked, as
+    /// in Unreal. Off by default.
+    pub hide_tabs_item: bool,
     /// The look of the groups' panel tabs: the shown tab on the panel surface ([`PanelTabLook::Plain`]), on a
     /// filled rounded pill ([`PanelTabLook::Pill`]), or a square filled block on a canvas strip
     /// ([`PanelTabLook::Block`]).
@@ -153,6 +156,7 @@ impl Default for DockConfig {
             wheel_selects_tabs: false,
             whole_tab_titles: false,
             tab_only_narrower_than: 0,
+            hide_tabs_item: false,
             tab_look: PanelTabLook::Plain,
             native_windows: true,
             group_order_items: false,
@@ -322,6 +326,13 @@ impl DockConfig {
     #[must_use]
     pub fn tab_only_narrower_than(mut self, width: u16) -> Self {
         self.tab_only_narrower_than = width;
+        self
+    }
+
+    /// See [`DockConfig::hide_tabs_item`].
+    #[must_use]
+    pub fn hide_tabs_item(mut self, on: bool) -> Self {
+        self.hide_tabs_item = on;
         self
     }
 
