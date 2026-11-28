@@ -108,6 +108,10 @@ pub struct DockConfig {
     /// The groups' panel tabs keep their whole titles: the tabs that do not fit go to the overflow menu instead of
     /// shrinking to their first letters. Off: panel tabs shrink before they overflow.
     pub whole_tab_titles: bool,
+    /// A docked group with one tab and narrower than this many points gives its whole header to the tab: no drag band (the tab
+    /// drags the group) and no panel menu button (a context request on the tab opens the menu). Zero, the default:
+    /// every group keeps its band.
+    pub tab_only_narrower_than: u16,
     /// The look of the groups' panel tabs: the shown tab on the panel surface ([`PanelTabLook::Plain`]), on a
     /// filled rounded pill ([`PanelTabLook::Pill`]), or a square filled block on a canvas strip
     /// ([`PanelTabLook::Block`]).
@@ -148,6 +152,7 @@ impl Default for DockConfig {
             titled_headers: false,
             wheel_selects_tabs: false,
             whole_tab_titles: false,
+            tab_only_narrower_than: 0,
             tab_look: PanelTabLook::Plain,
             native_windows: true,
             group_order_items: false,
@@ -310,6 +315,13 @@ impl DockConfig {
     #[must_use]
     pub fn whole_tab_titles(mut self, on: bool) -> Self {
         self.whole_tab_titles = on;
+        self
+    }
+
+    /// See [`DockConfig::tab_only_narrower_than`].
+    #[must_use]
+    pub fn tab_only_narrower_than(mut self, width: u16) -> Self {
+        self.tab_only_narrower_than = width;
         self
     }
 

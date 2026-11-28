@@ -549,6 +549,9 @@ pub struct TabStrip<'a, K: Clone + Eq + Hash + Send + Sync + std::fmt::Debug + '
     /// instead of shrinking.
     #[prop(flag)]
     whole_titles: bool,
+    /// The tabs are tight: one control pad on each side of their labels (`Tab::compact`).
+    #[prop(flag)]
+    compact_tabs: bool,
     /// Which tabs may be dragged.
     #[prop(func = "Fn(&K) -> bool")]
     can_drag: Option<RowTest<'a, K>>,
@@ -615,6 +618,7 @@ impl<'a, K: Clone + Eq + Hash + Send + Sync + std::fmt::Debug + 'static> TabStri
             tear_off: false,
             wheel_selects: false,
             whole_titles: false,
+            compact_tabs: false,
             can_drag: None,
             can_close: None,
             roles: None,
@@ -1078,6 +1082,7 @@ impl<K: Clone + Eq + Hash + Send + Sync + std::fmt::Debug + 'static> Collection 
     fn dress<'r>(&self, tab: Self::Item<'r>, _: &RowState) -> Self::Item<'r> {
         let tab = tab.kind(self.kind).panel_look(self.panel_look);
         let tab = if self.whole_titles { tab.whole_title() } else { tab };
+        let tab = if self.compact_tabs { tab.compact() } else { tab };
         if self.large { tab.large() } else { tab }
     }
 
