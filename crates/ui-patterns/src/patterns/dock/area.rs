@@ -966,17 +966,40 @@ struct Passed<P> {
     sources: Vec<DockSource<P>>,
 }
 
-/// How a group is shown: minimized, whether it is an accordion section (with its open state), and whether it is in
-/// a floating window, where nothing goes beside it.
+/// How a group is shown: minimized, its tab strip hidden, whether it is an accordion section (with its open state), and
+/// whether it is in a floating window, where nothing goes beside it.
 #[derive(Clone, Copy)]
 struct Look {
     /// A column group keeps its identity across the addition or removal of the scrolling parent.
     id: Option<Id>,
     minimized: bool,
+    tabs_hidden: bool,
     section: Option<bool>,
     in_window: bool,
     /// The group shows in an iconic column's flyout, a popup of its own: it draws there, never apart from the tree.
     flyout: bool,
+}
+
+/// Whether a group shows only its tab (`DockConfig::tab_only_narrower_than`): it has one tab (one panel, no documents)
+/// and is narrower than the dock's bound. A group whose header does more than its tab can keeps it: a titled header or
+/// a panel that hides its lone tab has no tab, a flyout has its Float button, a minimized group has its band, whose
+/// double press expands it, and with a tab menu of its own only the menu button opens the whole panel menu. The panels
+/// the host hides count as tabs: the band and the menu act on the whole group.
+fn shows_only_its_tab<P: Clone + Eq + Hash>(scene: &Scene<'_, P>, members: &[P], look: Look, at: GroupAt) -> bool {
+    let width = match at {
+        GroupAt::Measure(width) => width,
+        GroupAt::Show(rect) => rect.width(),
+    };
+    let narrow = width < f32::from(scene.config.tab_only_narrower_than);
+    let spec = scene.spec(&members[0]);
+    let lone_tab = members.len() == 1 && spec.documents.is_empty() && !spec.hide_lone_tab;
+    let needs_header = look.in_window || look.flyout || look.minimized || scene.config.titled_headers || scene.config.tab_context_menu;
+    lone_tab && !needs_header && narrow && alone_in_layout(scene, &members[0])
+}
+
+/// Whether `panel` has its group to itself in the workspace's layout, the panels the host hides counted.
+fn alone_in_layout<P: Clone + Eq + Hash>(scene: &Scene<'_, P>, panel: &P) -> bool {
+    scene.unpruned.closed_by(&Action::close_group(panel.clone())).is_ok_and(|members| members.len() == 1)
 }
 
 /// What a group's header shows besides its panels' bodies: the tab titles, whether the host gave any panel menu rows,
@@ -1893,6 +1916,14 @@ fn dock_menu_rows<P: Clone + Eq + Hash>(scene: &Scene<'_, P>, panels: &dyn DockP
         let row = Entry::new(GroupItem::Maximize, Label::from(word.as_str().to_owned())).enabled(!floating);
         group.push(PanelRow::keyed(dock_row_part(DockCommands::ToggleMaximize), PanelRow::Item(row)));
     }
+    // Only a tab group hides its strip: an accordion section is its own strip.
+    let tabbed = scene
+        .layout
+        .place(panel)
+        .is_some_and(|place| scene.layout.group(&place).is_some() || matches!(scene.layout.node_of(&place), Some(Node::Tabs { .. })));
+    if config.hide_tabs_item && tabbed && shows(DockCommands::HideTabs) {
+        group.push(command(DockCommands::HideTabs));
+    }
     group
 }
 
@@ -1971,6 +2002,7 @@ fn dock_row_part(command: DockCommands) -> &'static str {
         DockCommands::StepGroupUp => "groupUp",
         DockCommands::StepGroupDown => "groupDown",
         DockCommands::ToggleMinimized => "minimize",
+        DockCommands::HideTabs => "hideTabs",
         DockCommands::CollapseToIcons => "collapseToIcons",
         DockCommands::ToggleMaximize => "maximize",
         DockCommands::AutoCollapse => "autoCollapse",
@@ -2002,15 +2034,9 @@ impl<P: Clone + Eq + Hash + Debug + Send + Sync + 'static> Pass<'_, P> {
     fn leaf(&mut self, ui: &mut Ui, body: &mut BodyCx<'_>, node: &Node<P>, rect: Rect) {
         let scene = self.scene;
         match node {
-            Node::Tabs { panels: members, active, .. } => {
-                self.group(
-                    ui,
-                    body,
-                    members,
-                    *active,
-                    Look { id: None, minimized: false, section: None, in_window: false, flyout: false },
-                    GroupAt::Show(rect),
-                );
+            Node::Tabs { panels: members, active, tabs_hidden, .. } => {
+                let look = Look { id: None, minimized: false, tabs_hidden: *tabs_hidden, section: None, in_window: false, flyout: false };
+                self.group(ui, body, members, *active, look, GroupAt::Show(rect));
             }
             Node::Stack { entries, .. } => {
                 let sections: Vec<StackSection> = entries
@@ -2026,7 +2052,8 @@ impl<P: Clone + Eq + Hash + Debug + Send + Sync + 'static> Pass<'_, P> {
                     for (entry, height) in entries.iter().zip(&heights) {
                         let section = Rect::from_min_size(Pos2::new(rect.left(), top), Vec2::new(rect.width(), *height));
                         top += height;
-                        let look = Look { id: None, minimized: !entry.open, section: Some(entry.open), in_window: false, flyout: false };
+                        let look =
+                            Look { id: None, minimized: !entry.open, tabs_hidden: false, section: Some(entry.open), in_window: false, flyout: false };
                         self.group(ui, inner, std::slice::from_ref(&entry.panel), 0, look, GroupAt::Show(section));
                     }
                 });
@@ -2226,6 +2253,7 @@ impl<P: Clone + Eq + Hash + Debug + Send + Sync + 'static> Pass<'_, P> {
         // The host's key of each source the group emits (its tabs and its bar), asked while the group reports its nodes:
         // the borrow lasts the call, never across the header hook, which borrows the host mutably.
         let source_key = |kind: &SourceKind<P>| panels.borrow().source_key(kind);
+        let tab_only = shows_only_its_tab(scene, members, look, at);
         // The group with `members[at]` shown: as it shows, or as it is measured.
         let make = |at: usize, minimized: bool| {
             let panels = &panels;
@@ -2251,6 +2279,10 @@ impl<P: Clone + Eq + Hash + Debug + Send + Sync + 'static> Pass<'_, P> {
                 .panel_menu_icon(scene.config.panel_menu_icon.clone())
                 .panel_menu_glyphs(scene.config.panel_menu_glyphs)
                 .tab_look(scene.config.tab_look)
+                .whole_tab_titles(scene.config.whole_tab_titles)
+                .tab_only(tab_only)
+                // A minimized group is its strip alone, which stays.
+                .tabs_hidden(look.tabs_hidden && !minimized)
                 .command_states(states.clone());
             if *menu {
                 group = group.menu(move || panel_menu_rows(scene, &mut **panels.borrow_mut(), words, shown).0);
@@ -2463,7 +2495,10 @@ impl<P: Clone + Eq + Hash + Debug + Send + Sync + 'static> Pass<'_, P> {
                 });
                 Action::float(panel.clone(), Rect::from_min_size(at - Vec2::new(size.x * 0.5, scene.space.chrome * 0.5), size))
             }
-            None => float_drop(&DragUnit::Panel(panel.clone()), scene.space, pointer, Some(fitted(ui, panel)), None, scene.rtl).action,
+            None => {
+                let unit = if output.torn_group { DragUnit::Group(panel.clone()) } else { DragUnit::Panel(panel.clone()) };
+                float_drop(&unit, scene.space, pointer, Some(fitted(ui, panel)), None, scene.rtl).action
+            }
         });
         // A document's tab shows its panel, as the panel's own tab does, and names the document to the host.
         let document = output.picked_document.and_then(|(key, document)| Some((scene.panel(key)?, document)));
@@ -2516,6 +2551,8 @@ impl<P: Clone + Eq + Hash + Debug + Send + Sync + 'static> Pass<'_, P> {
         if let Some(item) = output.item {
             self.pick(shown, item);
         }
+        // The mark shows the tabs of the group it is on, so before a command of this pass moves the shown panel out of it.
+        self.report.actions.extend(output.show_tabs.then(|| Action::set_tabs_hidden(shown.clone(), false)));
         for command in output.commands {
             self.run(shown, command, Some(source));
         }
@@ -2563,7 +2600,7 @@ impl<P: Clone + Eq + Hash + Debug + Send + Sync + 'static> Pass<'_, P> {
     /// A group of a column, docked or in a floating window (`in_window`), in its column or in an iconic column's
     /// flyout (`flyout`).
     fn group_of(&mut self, ui: &mut Ui, body: &mut BodyCx<'_>, group: &Group<P>, at: GroupAt, in_window: bool, flyout: bool) -> Option<f32> {
-        let look = Look { id: None, minimized: group.minimized, section: None, in_window, flyout };
+        let look = Look { id: None, minimized: group.minimized, tabs_hidden: group.tabs_hidden, section: None, in_window, flyout };
         self.group(ui, body, &group.panels, group.active, look, at)
     }
 
@@ -3323,8 +3360,14 @@ impl<P: Clone + Eq + Hash + Debug + Send + Sync + 'static> Pass<'_, P> {
                 shown.show_groups_at(ui, rect, |group, rect, ui, body| {
                     // Measuring and replay may invoke this callback again, so the position comes from the layout.
                     let index = column.groups.iter().position(|candidate| std::ptr::eq(candidate, group));
-                    let look =
-                        Look { id: Some(column_id.with(("group", index))), minimized: group.minimized, section: None, in_window, flyout: false };
+                    let look = Look {
+                        id: Some(column_id.with(("group", index))),
+                        minimized: group.minimized,
+                        tabs_hidden: group.tabs_hidden,
+                        section: None,
+                        in_window,
+                        flyout: false,
+                    };
                     pass.group(ui, body, &group.panels, group.active, look, GroupAt::Show(rect));
                 })
             };

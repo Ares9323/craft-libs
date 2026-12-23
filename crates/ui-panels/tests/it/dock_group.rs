@@ -3,6 +3,7 @@
 use craft_ui::buttons::Button;
 use craft_ui::contract::{Show as _, ShowContainer as _};
 use craft_ui::docking::{DockGroup, DragUnit, GroupGrip, PanelKey, PanelTitle, Titles};
+use craft_ui::tabs::PanelTabLook;
 use craft_ui::testing::{Fixture, Frames, pointer, trial};
 use egui::{Pos2, Rect, Vec2};
 use std::cell::Cell;
@@ -32,6 +33,31 @@ fn a_minimized_group_runs_no_body() {
     let (runs, found) = body(false);
     assert!(runs > 0 && found, "an expanded group shows its body: {runs} runs, node {found}");
     assert_eq!(body(true), (0, false), "a minimized group runs no body and leaves no node");
+}
+
+/// The top of the body's button in a group that `with` changes: under the header, or at the group's own top.
+fn body_top(with: impl Fn(DockGroup<'static, usize>) -> DockGroup<'static, usize> + 'static) -> Option<f32> {
+    let panels = vec![PanelTitle::new(PanelKey::new(1), "Color")];
+    let mut fixture = Fixture::new(move |ui| {
+        let group = with(DockGroup::new(1usize, Titles::from_content(panels.clone()), panels[0].key));
+        group.show_at(ui, Rect::from_min_size(Pos2::new(10.0, 10.0), Vec2::new(240.0, 200.0)), |ui, _| {
+            Button::new("Body button").show(ui);
+        });
+    });
+    fixture.settle();
+    fixture.by_label("Body button").map(|button| button.rect.top())
+}
+
+/// The last `tabs_hidden` counts: a group hidden and then shown has its header back, and one hidden before its titled
+/// header or its tab look is set stays hidden.
+#[trial]
+fn a_group_whose_tabs_are_shown_after_hiding_them_has_its_header() {
+    let shown = body_top(|group| group);
+    let hidden = body_top(|group| group.tabs_hidden(true));
+    assert!(hidden.is_some() && hidden < shown, "the body takes the header's room: {hidden:?}, {shown:?}");
+    assert_eq!(body_top(|group| group.tabs_hidden(true).tabs_hidden(false)), shown, "the header is back");
+    assert_eq!(body_top(|group| group.tabs_hidden(true).titled()), hidden, "a titled header stays hidden");
+    assert_eq!(body_top(|group| group.tabs_hidden(true).tab_look(PanelTabLook::Pill)), hidden, "a look brings no header");
 }
 
 // A panel's count follows its name on its tab and in the tab's name; the shown panel's caption sits in the header
@@ -115,6 +141,36 @@ fn the_panel_menu_button_stands_level_with_pill_block_and_underlined_tabs() {
         assert!((menu.center().y - tab).abs() <= 0.5, "beside {look:?} tabs the menu button {menu:?} is level with the tab's middle {tab}");
         assert!(menu.top() > plain.top() + 0.5, "beside plain tabs the button {plain:?} keeps to the strip's top, above {menu:?}");
     }
+}
+
+/// The names of the header buttons and tabs of a lone tab-only group that `with` changes.
+fn tab_only_header(with: impl Fn(DockGroup<'static, usize>) -> DockGroup<'static, usize> + 'static) -> Vec<&'static str> {
+    use craft_ui::menu::PanelRow;
+    let panels = vec![PanelTitle::new(PanelKey::new(1), "Layers")];
+    let mut fixture = Fixture::new(move |ui| {
+        let group = DockGroup::new(1usize, Titles::from_content(panels.clone()), panels[0].key).menu(Vec::<PanelRow>::new).tab_only(true);
+        let _ = with(group).show_at(ui, Rect::from_min_size(Pos2::new(10.0, 10.0), Vec2::new(300.0, 240.0)), |_, _| ());
+    });
+    fixture.settle();
+    ["Layers", "Panel Menu", "Float"].into_iter().filter(|name| fixture.by_label(name).is_some()).collect()
+}
+
+/// A tab-only header gives way to what a tab cannot stand for: a titled header has no tab to open the panel menu, and
+/// a flyout's Float button has no other place. Both keep their parts, whatever the order of the builders.
+#[trial]
+fn a_tab_only_group_keeps_the_header_of_a_titled_group_and_of_a_float_button() {
+    assert_eq!(tab_only_header(|group| group), ["Layers"], "the tab alone");
+    assert!(tab_only_header(DockGroup::titled).contains(&"Panel Menu"), "a titled header keeps the menu button");
+    let float = tab_only_header(DockGroup::float_button);
+    assert_eq!(float, ["Layers", "Panel Menu", "Float"], "the Float button keeps the header whole");
+}
+
+/// A tab with a menu of its own opens only that one, so the header keeps the button that opens the group's.
+#[trial]
+fn a_tab_only_group_with_a_tab_menu_keeps_its_panel_menu_button() {
+    use craft_ui::menu::PanelRow;
+    assert!(tab_only_header(|group| group.tab_menu(vec![PanelRow::Separator])).contains(&"Panel Menu"), "the menu button stays");
+    assert_eq!(tab_only_header(|group| group.tab_menu(Vec::new())), ["Layers"], "a tab menu with no rows opens the group's menu");
 }
 
 // A titled group shows the shown panel's name as a heading with its count and a close button, not a tab strip: the

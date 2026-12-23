@@ -673,6 +673,13 @@ pub struct TabStrip<'a, K: Clone + Eq + Hash + Send + Sync + std::fmt::Debug + '
     /// A stable viewport identifier for browsing overflowing document tabs without selecting them.
     #[prop]
     wheel_browse: Option<egui::Id>,
+    /// The tabs keep their whole titles whatever the kind (`FitMode::Whole`): the tabs that do not fit overflow
+    /// instead of shrinking.
+    #[prop(flag)]
+    whole_titles: bool,
+    /// The tabs are tight: one control pad on each side of their labels (`Tab::compact`).
+    #[prop(flag)]
+    compact_tabs: bool,
     /// Which tabs may be dragged.
     #[prop(func = "Fn(&K) -> bool")]
     can_drag: Option<RowTest<'a, K>>,
@@ -751,6 +758,8 @@ impl<'a, K: Clone + Eq + Hash + Send + Sync + std::fmt::Debug + 'static> TabStri
             tear_off: false,
             wheel_selects: false,
             wheel_browse: None,
+            whole_titles: false,
+            compact_tabs: false,
             can_drag: None,
             can_close: None,
             roles: None,
@@ -1368,7 +1377,7 @@ impl<K: Clone + Eq + Hash + Send + Sync + std::fmt::Debug + 'static> Collection 
         let fitting = Fitting {
             first,
             selected,
-            mode: self.kind.fit_mode_for(look, self.panel_look),
+            mode: if self.whole_titles { FitMode::Whole } else { self.kind.fit_mode_for(look, self.panel_look) },
             align: self.align,
             kept,
             ends,
@@ -1395,10 +1404,18 @@ impl<K: Clone + Eq + Hash + Send + Sync + std::fmt::Debug + 'static> Collection 
         true
     }
 
-    /// Every tab takes the strip's kind, panel look and size.
+    /// Every tab takes the strip's kind, panel look and size, and its whole title when the strip keeps whole titles.
     fn dress<'r>(&self, tab: Self::Item<'r>, _: &RowState) -> Self::Item<'r> {
         let tab = tab.kind(self.kind).panel_look(self.panel_look).spacing(self.spacing).width(self.width);
+        let tab = if self.whole_titles { tab.whole_title() } else { tab };
+        let tab = if self.compact_tabs { tab.compact() } else { tab };
         if self.large { tab.large() } else { tab }
+    }
+
+    /// The whole titles and the compact tabs, which `dress` gives every tab: a flag set at run time measures the tabs
+    /// again.
+    fn dress_inputs(&self) -> u64 {
+        u64::from(self.whole_titles) | u64::from(self.compact_tabs) << 1
     }
 
     fn can_drag(&self, key: &K) -> bool {

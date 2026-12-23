@@ -119,6 +119,16 @@ pub struct DockConfig {
     pub centered_titled_headers: bool,
     /// The wheel over a tab strip shows the next or previous panel, one per wheel notch.
     pub wheel_selects_tabs: bool,
+    /// The groups' panel tabs keep their whole titles: the tabs that do not fit go to the overflow menu instead of
+    /// shrinking to their first letters. Off: panel tabs shrink before they overflow.
+    pub whole_tab_titles: bool,
+    /// A docked group with one tab and narrower than this many points gives its whole header to the tab: no drag band (the tab
+    /// drags the group) and no panel menu button (a context request on the tab opens the menu). A minimized group keeps
+    /// them, and so does a group with panels the host hides. Zero, the default: every group keeps its band.
+    pub tab_only_narrower_than: u16,
+    /// The group menu offers Hide Tabs, which hides a tab group's strip until the mark in its corner is clicked, as
+    /// in Unreal. Off by default.
+    pub hide_tabs_item: bool,
     /// The look of the groups' panel tabs: the shown tab on the panel surface ([`PanelTabLook::Plain`]), on a
     /// filled rounded pill ([`PanelTabLook::Pill`]), on that pill with an upper-case caption label
     /// ([`PanelTabLook::PillCaption`]), a square filled block on a canvas strip ([`PanelTabLook::Block`]), or an
@@ -207,6 +217,9 @@ impl Default for DockConfig {
             titled_headers: false,
             centered_titled_headers: false,
             wheel_selects_tabs: false,
+            whole_tab_titles: false,
+            tab_only_narrower_than: 0,
+            hide_tabs_item: false,
             tab_look: PanelTabLook::Plain,
             native_windows: true,
             group_order_items: false,
@@ -432,6 +445,27 @@ impl DockConfig {
     #[must_use]
     pub fn flyout_pointer_keeps_focus(mut self, on: bool) -> Self {
         self.flyout_pointer_keeps_focus = on;
+        self
+    }
+
+    /// See [`DockConfig::whole_tab_titles`].
+    #[must_use]
+    pub fn whole_tab_titles(mut self, on: bool) -> Self {
+        self.whole_tab_titles = on;
+        self
+    }
+
+    /// See [`DockConfig::tab_only_narrower_than`].
+    #[must_use]
+    pub fn tab_only_narrower_than(mut self, width: u16) -> Self {
+        self.tab_only_narrower_than = width;
+        self
+    }
+
+    /// See [`DockConfig::hide_tabs_item`].
+    #[must_use]
+    pub fn hide_tabs_item(mut self, on: bool) -> Self {
+        self.hide_tabs_item = on;
         self
     }
 

@@ -32,24 +32,35 @@ impl DockPanels<usize> for Body {
     }
 }
 
-/// The flyout's Float button floats the shown panel in a window over the room the flyout took, and the flyout closes.
-#[trial]
-fn the_flyouts_float_button_floats_the_panel_where_the_flyout_was() {
+/// The workspace the dock edits, which the test reads.
+type Held = Rc<RefCell<Arc<Workspace<usize>>>>;
+/// The events the dock sent.
+type Events = Rc<RefCell<Vec<DockEvent<usize>>>>;
+
+/// A dock of `config` whose iconic column has the flyout of its only panel open.
+fn open_flyout(config: DockConfig) -> (Fixture, Held, Events) {
     let mut iconic = Column::new(vec![Group::new(vec![PANEL], 0)]).with_width(240.0);
     iconic.iconic = true;
     let layout = Layout::new(Some(Node::dock(DockEdge::End, vec![iconic])), Vec::new());
     let workspace = Rc::new(RefCell::new(Arc::new(Workspace::new(layout))));
-    let events: Rc<RefCell<Vec<DockEvent<usize>>>> = Rc::default();
+    let events: Events = Rc::default();
     let (held, heard, specs) = (Rc::clone(&workspace), Rc::clone(&events), Tracked::new(Named));
     let mut fixture = Fixture::new(move |ui| {
         let mut workspace = held.borrow().clone();
-        let out = DockArea::new("Dock", Bind::bound(&mut workspace), &specs, &mut Body, DockConfig::default()).show(ui);
+        let out = DockArea::new("Dock", Bind::bound(&mut workspace), &specs, &mut Body, config.clone()).show(ui);
         heard.borrow_mut().extend(out.events);
         *held.borrow_mut() = workspace;
     });
     fixture.room(Vec2::new(1200.0, 600.0)).settle();
     let icon = fixture.by_label(&format!("Panel {PANEL}")).expect("the iconic column's icon").rect.center();
     fixture.click_at(icon).settle();
+    (fixture, workspace, events)
+}
+
+/// The flyout's Float button floats the shown panel in a window over the room the flyout took, and the flyout closes.
+#[trial]
+fn the_flyouts_float_button_floats_the_panel_where_the_flyout_was() {
+    let (mut fixture, workspace, events) = open_flyout(DockConfig::default());
 
     let float = fixture.by_label("Float").expect("the flyout's header shows the Float button").rect;
     let inside = fixture.by_label("Inside").expect("the flyout shows the panel").rect;
@@ -62,4 +73,11 @@ fn the_flyouts_float_button_floats_the_panel_where_the_flyout_was() {
     assert!(window.intersects(flyout), "the window {window:?} stands where the flyout {flyout:?} was");
     let closed = events.borrow().iter().any(|event| matches!(event, DockEvent::FlyoutChanged { panel: None, .. }));
     assert!(closed, "the flyout closed: {:?}", events.borrow());
+}
+
+/// A flyout narrower than `DockConfig::tab_only_narrower_than` keeps its Float button.
+#[trial]
+fn a_narrow_flyout_keeps_its_float_button_under_tab_only() {
+    let (fixture, _, _) = open_flyout(DockConfig::default().tab_only_narrower_than(1000));
+    assert!(fixture.by_label("Float").is_some(), "the flyout's header shows the Float button");
 }

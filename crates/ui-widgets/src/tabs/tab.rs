@@ -299,6 +299,10 @@ pub struct Tab<'a> {
     #[style_key]
     #[prop(flag)]
     large: bool,
+    /// A tight tab: one control pad on each side of the label instead of two, for a lone tab in a narrow header.
+    #[style_key]
+    #[prop(flag)]
+    compact: bool,
     /// The look of a panel tab ([`TabKind::Panel`]); the other kinds have their own.
     #[style_key]
     #[prop]
@@ -333,6 +337,10 @@ pub struct Tab<'a> {
     /// name part and the marker dot are unchanged.
     #[prop(flag)]
     spaced_mark: bool,
+    /// The tab keeps its whole label under [`DocumentTabLook::Shrinking`](super::DocumentTabLook::Shrinking) instead of
+    /// a name of `MAX_NAME_DIGITS` digits' width at most (a strip with `TabStrip::whole_titles` sets it).
+    #[prop(flag)]
+    whole_title: bool,
     /// The length in bytes of the label's name part (a document's name before its zoom and colour mode): a modified
     /// tab under the `*` look shows the mark right after the name, inside the label.
     #[prop]
@@ -368,6 +376,7 @@ impl<'a> Tab<'a> {
             role: TabRole::default(),
             text_role: None,
             large: false,
+            compact: false,
             panel_look: PanelTabLook::Plain,
             shows: TabShows::Title,
             spacing: super::TabSpacing::Standard,
@@ -378,6 +387,7 @@ impl<'a> Tab<'a> {
             document_tooltip: None,
             modified: false,
             spaced_mark: false,
+            whole_title: false,
             name_len: None,
             closable: None,
             progress: None,
@@ -591,7 +601,7 @@ impl Component for Tab<'_> {
             size.bar.tab
         };
         let even = text_only && !ribbon && key.width == super::TabWidth::Even;
-        let pad_x = side_pad(tokens, ribbon, even, text_only);
+        let pad_x = if key.compact && !ribbon && !text_only { space.pad.control } else { side_pad(tokens, ribbon, even, text_only) };
         let panel = colors.surface.panel;
         let hover = c(colors.state.hover);
         // FilmCraft's panel and document tabs: bare labels, the shown one underlined.
@@ -749,7 +759,11 @@ impl Component for Tab<'_> {
         let label_width = width(&self.label_run(cx.style, label));
         // A document tab never takes more than a name of `MAX_NAME_DIGITS` digits' width, as production's tabs cut a long
         // name short so the other tabs and the Open control keep their room; the label is cut with an ellipsis.
-        let capped = if cx.style.shrinking { label_width.min(width(&self.label_run(cx.style, &"0".repeat(MAX_NAME_DIGITS)))) } else { label_width };
+        let capped = if cx.style.shrinking && !self.whole_title {
+            label_width.min(width(&self.label_run(cx.style, &"0".repeat(MAX_NAME_DIGITS))))
+        } else {
+            label_width
+        };
         let mut natural = parts + capped;
         if let Some(detail) = self.detail_text() {
             natural += sizes.gap + width(&TextRun::new(detail).role(cx.style.detail.role));
