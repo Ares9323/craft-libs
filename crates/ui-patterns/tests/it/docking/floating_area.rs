@@ -2,7 +2,7 @@
 
 use super::Numbered;
 use craft_behavior::Axis;
-use craft_behavior::dock::{Action, Column, DockEdge, Floating, Group, Layout, Node, Permissions, SplitSize, Workspace};
+use craft_behavior::dock::{Action, Column, DockEdge, DockPlacement, Floating, Group, Layout, Node, Permissions, SplitSize, Workspace};
 use craft_ui::contract::{Bind, BodyCx, Role, Show as _, ShowContainer as _, Tracked};
 use craft_ui::display::Text;
 use craft_ui::docking::{DockConfig, DockPanels, GroupDrag, IconicSizes, PanelSpec, PanelSpecs, SourceKind, request_actions};
@@ -553,8 +553,8 @@ fn a_floated_panel_fits_its_content_up_to_the_float_height() {
 
 /// The window that takes `SHORT`, dragged by its tab out of a column whose groups keep only their tabs
 /// (`DockConfig::tab_only_narrower_than`): released above the area for `outside`, else on the area with the key that
-/// floats. With `joined`, `SECOND` opens beside it while the drag runs.
-fn floated_by_its_lone_tab(outside: bool, joined: bool) -> Floating<usize> {
+/// floats. With `joined`, `SECOND` opens at that place in its group while the drag runs.
+fn floated_by_its_lone_tab(outside: bool, joined: Option<DockPlacement<usize>>) -> Floating<usize> {
     let mut group = Group::new(vec![SHORT], 0);
     group.height = Some(90.0);
     group.flyout_width = Some(140.0);
@@ -564,9 +564,9 @@ fn floated_by_its_lone_tab(outside: bool, joined: bool) -> Floating<usize> {
     let tab = bed.fixture.by_label(&title(SHORT)).expect("the lone tab shows").rect.center();
     let to = if outside { Pos2::new(200.0, -40.0) } else { Pos2::new(100.0, 150.0) };
     press_and_move(&mut bed.fixture, tab, to - tab);
-    if joined {
+    if let Some(place) = joined {
         let mut workspace = bed.workspace.borrow_mut();
-        Arc::make_mut(&mut workspace).apply(Action::open(SECOND, Some(SHORT)), false, |_| Permissions::default()).expect("the panel opens");
+        Arc::make_mut(&mut workspace).apply(Action::open_at(SECOND, SHORT, place), false, |_| Permissions::default()).expect("the panel opens");
     }
     if !outside {
         bed.fixture.hold(Modifiers::COMMAND);
@@ -585,7 +585,7 @@ fn floated_by_its_lone_tab(outside: bool, joined: bool) -> Floating<usize> {
 #[trial]
 fn a_lone_tab_that_stands_for_its_header_floats_its_group_with_its_sizes() {
     for outside in [false, true] {
-        let window = floated_by_its_lone_tab(outside, false);
+        let window = floated_by_its_lone_tab(outside, None);
         let group = &window.column.groups[0];
         assert_eq!(group.panels, vec![SHORT], "outside {outside}: the group floats");
         assert_eq!((group.height, group.flyout_width), (Some(90.0), Some(140.0)), "outside {outside}: it keeps its sizes");
@@ -596,8 +596,10 @@ fn a_lone_tab_that_stands_for_its_header_floats_its_group_with_its_sizes() {
 #[trial]
 fn a_panel_that_joins_a_group_dragged_by_its_lone_tab_floats_with_it() {
     for outside in [false, true] {
-        let window = floated_by_its_lone_tab(outside, true);
-        assert_eq!(window.column.groups[0].panels, vec![SHORT, SECOND], "outside {outside}: both panels float");
+        let after = floated_by_its_lone_tab(outside, Some(DockPlacement::tab(None)));
+        assert_eq!(after.column.groups[0].panels, vec![SHORT, SECOND], "outside {outside}: both panels float");
+        let before = floated_by_its_lone_tab(outside, Some(DockPlacement::tab(Some(SHORT))));
+        assert_eq!(before.column.groups[0].panels, vec![SECOND, SHORT], "outside {outside}: also with the new panel first");
     }
 }
 

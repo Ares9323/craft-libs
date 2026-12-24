@@ -842,7 +842,8 @@ impl<'a, P: Clone + Hash + Send + Sync + PartialEq + Debug + 'static> DockGroup<
 
     /// Whether the header shows the tab alone: [`tab_only`](DockGroup::tab_only), where a tab can stand for the header.
     fn only_tab(&self) -> bool {
-        self.tab_only && !self.titled && !self.float_button && self.tab_menu.is_empty()
+        let hidden = matches!(self.panels.as_slice(), [panel] if panel.hide_lone_tab);
+        self.tab_only && !self.titled && !self.float_button && self.tab_menu.is_empty() && !hidden
     }
 
     /// The tab strip as the header measures it: titles and padding as the shown strip has them.
@@ -1715,7 +1716,7 @@ fn tab_row<P: Clone + PartialEq + Debug + Hash + Send + Sync + 'static>(row: &mu
             (!documents.contains(&drag.grabbed)).then_some(PanelDrag { panel: drag.grabbed, from, source: None, started: None })
         })
     };
-    let dragged = group_dragged(ui.ctx(), &row.anchor);
+    let dragged = group_dragged::<P>(ui.ctx(), panels);
     // A panel's document tabs reorder within that panel's documents; the dock reports the move and the host reorders its
     // spec. Panel tabs keep moving through the dock's tab spots.
     if tabs.iter().any(|tab| tab.document) {
@@ -1765,7 +1766,7 @@ fn tab_row<P: Clone + PartialEq + Debug + Hash + Send + Sync + 'static>(row: &mu
     if let Some(dock) = row.dock {
         register_insertions(ui.ctx(), dock, &row.anchor, panels, &strip.tab_rects, rtl);
     }
-    let own = || crate::runtime::drag::active::<PanelDrag>(ui.ctx()).is_some_and(|drag| drag.from == from) || group_dragged(ui.ctx(), &row.anchor);
+    let own = || crate::runtime::drag::active::<PanelDrag>(ui.ctx()).is_some_and(|drag| drag.from == from) || group_dragged::<P>(ui.ctx(), panels);
     if crate::runtime::drag::started(ui.ctx()) != drags && own() {
         row.sent.send(TabEvent::DragStarted);
     }
@@ -1794,9 +1795,11 @@ fn tab_row<P: Clone + PartialEq + Debug + Hash + Send + Sync + 'static>(row: &mu
     (strip.response.response.id, strip.tab_rects, strip.overflow)
 }
 
-/// Whether the running drag moves the whole group of `anchor`.
-fn group_dragged<P: PartialEq + Send + Sync + 'static>(ctx: &egui::Context, anchor: &P) -> bool {
-    crate::runtime::drag::active::<GroupDrag<P>>(ctx).is_some_and(|drag| matches!(&drag.unit, DragUnit::Group(lead) if lead == anchor))
+/// Whether the running drag moves the whole group of `panels`. The group is known by the panel it was grabbed at: a panel
+/// that joins during the drag may take the first place, and with it the group's anchor.
+fn group_dragged<P: Send + Sync + 'static>(ctx: &egui::Context, panels: &[PanelTitle]) -> bool {
+    crate::runtime::drag::active::<GroupDrag<P>>(ctx)
+        .is_some_and(|drag| matches!(drag.unit, DragUnit::Group(_)) && panels.iter().any(|panel| panel.key == drag.active))
 }
 
 /// Where a drag of `keys` may land at strip position `insert`: only one panel's document tabs move, and only among
